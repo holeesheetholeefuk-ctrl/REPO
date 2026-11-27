@@ -12,9 +12,20 @@ jobs:
       - run: xcodegen
       - name: Build (unsigned)
         run: |
+          set -o pipefail
           xcodebuild -project Cinejoy.xcodeproj -scheme Cinejoy -configuration Release \
-            -sdk iphoneos -derivedDataPath build \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+            -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build 2>&1 | tee build.log
+      - name: Show errors
+        if: failure()
+        run: grep -E "error:" build.log | sort -u | head -40 || true
+      - name: Upload build log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Cinejoy-build-log
+          path: build.log
       - name: Package IPA
         run: |
           mkdir Payload

@@ -18,7 +18,7 @@ targets:
     platform: iOS
     sources: [Cinejoy]
     info:
-      path: Cinejoy/Info.plist
+      path: Support/Cinejoy-Info.plist
       properties:
         CFBundleDisplayName: "Cinejoy"
         UILaunchScreen: {}

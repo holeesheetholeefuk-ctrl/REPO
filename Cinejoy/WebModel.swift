@@ -96,7 +96,7 @@ final class WebModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDele
 
         // tel:, mailto:, itms-apps:, etc. -> hand to iOS
         if let scheme = url.scheme?.lowercased(), !["http", "https", "about", "blob", "data"].contains(scheme) {
-            UIApplication.shared.open(url)
+            UIApplication.shared.open(url, options: [:], completionHandler: nil)
             return .cancel
         }
 

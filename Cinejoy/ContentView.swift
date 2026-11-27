@@ -35,7 +35,7 @@ struct TabHost: View {
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            WebView(webView: model.webView).ignoresSafeArea()
+            WebContainer(webView: model.webView).ignoresSafeArea()
             if model.failed {
                 OfflineView { model.reload() }.transition(.opacity)
             }

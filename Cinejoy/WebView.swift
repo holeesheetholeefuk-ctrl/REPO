@@ -2,7 +2,7 @@ import SwiftUI
 import WebKit
 import SafariServices
 
-struct WebView: UIViewRepresentable {
+struct WebContainer: UIViewRepresentable {
     let webView: WKWebView
     func makeUIView(context: Context) -> WKWebView { webView }
     func updateUIView(_ uiView: WKWebView, context: Context) {}
