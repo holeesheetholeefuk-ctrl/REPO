@@ -18,3 +18,12 @@ struct ExternalLink: Identifiable {
     let id = UUID()
     let url: URL
 }
+
+/// Receives messages from the injected player script (weak-friendly: no retain cycle with the model).
+final class ScriptBridge: NSObject, WKScriptMessageHandler {
+    var handler: (([String: Any]) -> Void)?
+    func userContentController(_ userContentController: WKUserContentController,
+                               didReceive message: WKScriptMessage) {
+        if let body = message.body as? [String: Any] { handler?(body) }
+    }
+}
