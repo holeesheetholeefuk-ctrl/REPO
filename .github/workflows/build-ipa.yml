@@ -1,0 +1,26 @@
+name: Build IPA
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen
+      - run: xcodegen
+      - name: Build (unsigned)
+        run: |
+          xcodebuild -project Cinejoy.xcodeproj -scheme Cinejoy -configuration Release \
+            -sdk iphoneos -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+      - name: Package IPA
+        run: |
+          mkdir Payload
+          cp -R build/Build/Products/Release-iphoneos/Cinejoy.app Payload/
+          zip -qr Cinejoy.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Cinejoy-ipa
+          path: Cinejoy.ipa
