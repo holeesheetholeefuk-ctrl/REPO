@@ -44,7 +44,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y build-essential git
 
       - name: Build AppImage
-        run: ./build-pearl-tor.sh
+        run: bash build-pearl-tor.sh
 
       - name: Checksums
         run: |
