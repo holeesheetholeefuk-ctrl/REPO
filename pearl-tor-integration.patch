@@ -1,0 +1,189 @@
+diff --git a/apps/apps/pearl-desktop-wallet/electron-builder.json b/apps/apps/pearl-desktop-wallet/electron-builder.json
+index b303f34..c137fa1 100644
+--- a/apps/apps/pearl-desktop-wallet/electron-builder.json
++++ b/apps/apps/pearl-desktop-wallet/electron-builder.json
+@@ -63,7 +63,7 @@
+     "icon": "resources/icon.png",
+     "target": [
+       {
+-        "target": "deb",
++        "target": "AppImage",
+         "arch": [
+           "x64"
+         ]
+@@ -82,6 +82,9 @@
+     "synopsis": "Pearl Desktop Wallet",
+     "description": "The official open source desktop wallet for Pearl Network"
+   },
++  "appImage": {
++    "artifactName": "Pearl-Wallet-Tor-${version}-${arch}.${ext}"
++  },
+   "deb": {
+     "artifactName": "pearl-desktop-wallet_${version}_${arch}.${ext}",
+     "packageName": "pearl-desktop-wallet",
+diff --git a/apps/apps/pearl-desktop-wallet/src/main/clients/blockbook-client.ts b/apps/apps/pearl-desktop-wallet/src/main/clients/blockbook-client.ts
+index a14c529..9710960 100644
+--- a/apps/apps/pearl-desktop-wallet/src/main/clients/blockbook-client.ts
++++ b/apps/apps/pearl-desktop-wallet/src/main/clients/blockbook-client.ts
+@@ -1,3 +1,4 @@
++import { net } from 'electron';
+ import { getCurrentNetwork, type Network } from '../config/network-config';
+ 
+ const BlockbookBaseUrlMap: Record<Network, string> = {
+@@ -11,7 +12,7 @@ function getBaseUrl(): string {
+ 
+ export const BlockbookClient = {
+     async estimateFee(numBlocks: number) {
+-        const response = await fetch(`${getBaseUrl()}/api/v1/estimatefee/${numBlocks}`);
++        const response = await net.fetch(`${getBaseUrl()}/api/v1/estimatefee/${numBlocks}`);
+         const data = await response.json();
+         return data.result;
+     },
+diff --git a/apps/apps/pearl-desktop-wallet/src/main/index.ts b/apps/apps/pearl-desktop-wallet/src/main/index.ts
+index 8f58379..c655682 100644
+--- a/apps/apps/pearl-desktop-wallet/src/main/index.ts
++++ b/apps/apps/pearl-desktop-wallet/src/main/index.ts
+@@ -18,6 +18,21 @@ import {
+   UPDATE_REPO_OWNER,
+ } from './config/consts';
+ 
++// Tor mode is ON by default (Tails' Tor SOCKS port). Set PEARL_TOR_PROXY=host:port to
++// use another proxy, or PEARL_NO_TOR=1 to disable (not recommended). There is no
++// direct-connection fallback: if the proxy is down, the wallet just can't connect.
++if (!process.env.PEARL_NO_TOR && !process.env.PEARL_TOR_PROXY) {
++  process.env.PEARL_TOR_PROXY = '127.0.0.1:9050';
++}
++
++// Tor mode: force all Chromium/network-service traffic through the SOCKS5
++// proxy, let the proxy resolve hostnames (no local DNS), keep loopback direct.
++if (process.env.PEARL_TOR_PROXY) {
++  app.commandLine.appendSwitch('proxy-server', `socks5://${process.env.PEARL_TOR_PROXY}`);
++  app.commandLine.appendSwitch('host-resolver-rules', 'MAP * ~NOTFOUND , EXCLUDE 127.0.0.1');
++  app.commandLine.appendSwitch('disable-background-networking');
++}
++
+ // Setup logging for both dev and production
+ log.transports.file.level = 'info';
+ log.transports.console.level = 'info';
+diff --git a/apps/apps/pearl-desktop-wallet/src/main/services/manager-service.ts b/apps/apps/pearl-desktop-wallet/src/main/services/manager-service.ts
+index a4e1f19..1bb44ed 100644
+--- a/apps/apps/pearl-desktop-wallet/src/main/services/manager-service.ts
++++ b/apps/apps/pearl-desktop-wallet/src/main/services/manager-service.ts
+@@ -300,6 +300,10 @@ class ManagerService implements ManagerApi {
+   }
+ 
+   async validatePeerAddress(address: string, port: number): Promise<{ valid: boolean; error?: string }> {
++    if (process.env.PEARL_TOR_PROXY) {
++      // Never probe a peer directly in Tor mode; the backend dials it via the proxy.
++      return { valid: true };
++    }
+     try {
+       // Step 1: Check if host resolves via DNS
+       console.log(`[ManagerService] Validating peer: ${address}:${port}`);
+diff --git a/apps/apps/pearl-desktop-wallet/src/main/services/update-service/update-service.ts b/apps/apps/pearl-desktop-wallet/src/main/services/update-service/update-service.ts
+index c58b712..c2fe6e9 100644
+--- a/apps/apps/pearl-desktop-wallet/src/main/services/update-service/update-service.ts
++++ b/apps/apps/pearl-desktop-wallet/src/main/services/update-service/update-service.ts
+@@ -1,4 +1,4 @@
+-import { app, shell } from 'electron';
++import { app, shell, net } from 'electron';
+ import { EventEmitter } from 'node:events';
+ import log from 'electron-log';
+ import {
+@@ -205,7 +205,7 @@ class UpdateService extends EventEmitter {
+     const controller = new AbortController();
+     const timeout = setTimeout(() => controller.abort(), requestTimeoutMs);
+     try {
+-      const response = await fetch(url, {
++      const response = await net.fetch(url, {
+         headers: {
+           Accept: 'application/vnd.github+json',
+           'X-GitHub-Api-Version': '2022-11-28',
+diff --git a/apps/apps/pearl-desktop-wallet/src/main/services/wallet-process.ts b/apps/apps/pearl-desktop-wallet/src/main/services/wallet-process.ts
+index 06563ab..293b917 100644
+--- a/apps/apps/pearl-desktop-wallet/src/main/services/wallet-process.ts
++++ b/apps/apps/pearl-desktop-wallet/src/main/services/wallet-process.ts
+@@ -96,6 +96,11 @@ class WalletProcess {
+       '--noservertls',
+     ];
+ 
++    // Tor mode: all wallet-backend traffic goes through this SOCKS5 proxy.
++    if (process.env.PEARL_TOR_PROXY) {
++      args.push(`--proxy=${process.env.PEARL_TOR_PROXY}`);
++    }
++
+     // Only pass --addpeer when the user has configured a custom peer.
+     // Otherwise the daemon falls back to its built-in DNS seeding.
+     if (this.config.peerAddress && this.config.peerPort) {
+diff --git a/wallet/btcwallet.go b/wallet/btcwallet.go
+index 6575d2d..7e981e7 100644
+--- a/wallet/btcwallet.go
++++ b/wallet/btcwallet.go
+@@ -177,6 +177,11 @@ func rpcClientConnectLoop(legacyRPCServer *legacyrpc.Server, loader *wallet.Load
+ 				continue
+ 			}
+ 			defer spvdb.Close()
++			spvDialer, spvResolver := spvNetFuncs()
++			if cfg.Proxy != "" {
++				log.Infof("SPV: routing all peer connections and DNS "+
++					"seeding through SOCKS5 proxy %s", cfg.Proxy)
++			}
+ 			chainService, err = neutrino.NewChainService(
+ 				neutrino.Config{
+ 					DataDir:      netDir,
+@@ -184,6 +189,8 @@ func rpcClientConnectLoop(legacyRPCServer *legacyrpc.Server, loader *wallet.Load
+ 					ChainParams:  *activeNet.Params,
+ 					ConnectPeers: cfg.ConnectPeers,
+ 					AddPeers:     cfg.AddPeers,
++					Dialer:       spvDialer,
++					NameResolver: spvResolver,
+ 				})
+ 			if err != nil {
+ 				log.Errorf("Couldn't create Neutrino ChainService: %s", err)
+diff --git a/wallet/torproxy.go b/wallet/torproxy.go
+new file mode 100644
+index 0000000..e96d33f
+--- /dev/null
++++ b/wallet/torproxy.go
+@@ -0,0 +1,41 @@
++// Tor/SOCKS5 integration for SPV mode.
++//
++// When --proxy is set, EVERY outbound SPV connection (peer dials) goes through
++// the SOCKS5 proxy with per-connection Tor stream isolation, and DNS seed
++// lookups are resolved by the proxy (Tor RESOLVE). Nothing falls back to a
++// direct connection: if the proxy is unreachable, connections simply fail.
++
++package main
++
++import (
++	"net"
++	"time"
++
++	"github.com/btcsuite/go-socks/socks"
++	"github.com/pearl-research-labs/pearl/node/connmgr"
++)
++
++const proxyDialTimeout = 90 * time.Second // Tor circuits are slow to build
++
++// spvNetFuncs returns the dialer and name resolver to hand to the SPV
++// ChainService. Both are nil (library defaults) when no proxy is configured.
++func spvNetFuncs() (func(net.Addr) (net.Conn, error), func(string) ([]net.IP, error)) {
++	if cfg.Proxy == "" {
++		return nil, nil
++	}
++
++	proxy := &socks.Proxy{
++		Addr:         cfg.Proxy,
++		Username:     cfg.ProxyUser,
++		Password:     cfg.ProxyPass,
++		TorIsolation: true, // random credentials per connection
++	}
++
++	dialer := func(addr net.Addr) (net.Conn, error) {
++		return proxy.DialTimeout(addr.Network(), addr.String(), proxyDialTimeout)
++	}
++	resolver := func(host string) ([]net.IP, error) {
++		return connmgr.TorLookupIP(host, cfg.Proxy)
++	}
++	return dialer, resolver
++}
